@@ -4,12 +4,16 @@
 package keyring
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/noamcohen97/touchid-go"
 )
 
 func TestOSXKeychainKeyringSet(t *testing.T) {
@@ -271,6 +275,65 @@ func TestOSXKeychainRemoveKeyWhenNotEmpty(t *testing.T) {
 func tempPath() string {
 	// TODO make filename configurable
 	return filepath.Join(os.TempDir(), fmt.Sprintf("keyring-test-%d.keychain", time.Now().UnixNano()))
+}
+
+func TestOpenWithTouchIDUsesConfiguredPromptReason(t *testing.T) {
+	const wantReason = "AWS profile: production\nDirectory: ~/src/service\nCommand: terraform plan"
+	wantErr := errors.New("stop after authentication")
+
+	kr, err := supportedBackends[KeychainBackend](Config{
+		ServiceName:         "test",
+		KeychainName:        "aws-vault",
+		UseBiometrics:       true,
+		TouchIDAccount:      "aws-vault",
+		TouchIDService:      "aws-vault",
+		TouchIDPromptReason: wantReason,
+	})
+	if err != nil {
+		t.Fatalf("open keychain backend: %v", err)
+	}
+
+	k, ok := kr.(*keychain)
+	if !ok {
+		t.Fatalf("keychain backend type = %T, want *keychain", kr)
+	}
+	if k.touchIDPromptReason != wantReason {
+		t.Fatalf("configured prompt reason = %q, want %q", k.touchIDPromptReason, wantReason)
+	}
+
+	var gotReason string
+	k.authenticateTouchID = func(_ context.Context, _ touchid.Policy, reason string) error {
+		gotReason = reason
+		return wantErr
+	}
+
+	_, err = k.openWithTouchID()
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("openWithTouchID error = %v, want wrapped %v", err, wantErr)
+	}
+	if gotReason != wantReason {
+		t.Fatalf("Touch ID reason = %q, want %q", gotReason, wantReason)
+	}
+}
+
+func TestOpenWithTouchIDUsesLegacyPromptReasonByDefault(t *testing.T) {
+	const path = "aws-vault.keychain"
+	wantErr := errors.New("stop after authentication")
+	k := &keychain{
+		path:       path,
+		useTouchID: true,
+		authenticateTouchID: func(_ context.Context, _ touchid.Policy, reason string) error {
+			if want := "unlock " + path; reason != want {
+				t.Fatalf("Touch ID reason = %q, want %q", reason, want)
+			}
+			return wantErr
+		},
+	}
+
+	_, err := k.openWithTouchID()
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("openWithTouchID error = %v, want wrapped %v", err, wantErr)
+	}
 }
 
 // TestEnsureUnlockedNoOpWhenNoPath verifies that ensureUnlocked returns

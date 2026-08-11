@@ -69,6 +69,10 @@ type Config struct {
 	// TouchIDService is the name of the service that we store the unlock password in keychain
 	TouchIDService string
 
+	// TouchIDPromptReason is the reason displayed in the Touch ID authentication prompt.
+	// When empty, the keychain backend uses its legacy "unlock <keychain path>" reason.
+	TouchIDPromptReason string
+
 	// OPTimeout is the timeout for 1Password API operations (1Password Service Accounts only)
 	OPTimeout time.Duration
 

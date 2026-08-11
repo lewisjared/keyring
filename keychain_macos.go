@@ -32,13 +32,17 @@ type keychain struct {
 	useTouchID             bool
 	touchIDAccount         string
 	touchIDService         string
+	touchIDPromptReason    string
+	authenticateTouchID    func(context.Context, touchid.Policy, string) error
 }
 
 func init() {
 	supportedBackends[KeychainBackend] = opener(func(cfg Config) (Keyring, error) {
 		kc := &keychain{
-			service:      cfg.ServiceName,
-			passwordFunc: cfg.KeychainPasswordFunc,
+			service:             cfg.ServiceName,
+			passwordFunc:        cfg.KeychainPasswordFunc,
+			touchIDPromptReason: cfg.TouchIDPromptReason,
+			authenticateTouchID: touchid.Authenticate,
 
 			isSynchronizable: cfg.KeychainSynchronizable,
 
@@ -380,7 +384,15 @@ func (k *keychain) openWithTouchID() (gokeychain.Keychain, error) {
 	}
 
 	debugf("checking with touchid")
-	if err := touchid.Authenticate(context.Background(), touchid.PolicyDeviceOwnerAuthentication, "unlock "+k.path); err != nil {
+	reason := k.touchIDPromptReason
+	if reason == "" {
+		reason = "unlock " + k.path
+	}
+	authenticate := k.authenticateTouchID
+	if authenticate == nil {
+		authenticate = touchid.Authenticate
+	}
+	if err := authenticate(context.Background(), touchid.PolicyDeviceOwnerAuthentication, reason); err != nil {
 		return gokeychain.Keychain{}, fmt.Errorf("failed to authenticate with biometrics: %w", err)
 	}
 
