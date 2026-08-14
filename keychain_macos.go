@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	gokeychain "github.com/byteness/go-keychain"
 	"golang.org/x/term"
@@ -104,7 +105,24 @@ func (k *keychain) ensureUnlocked() error {
 // macOS 26 even for valid keychains. macOS may store a path ending in
 // .keychain as either that legacy filename or the newer .keychain-db form.
 func keychainFileExists(path string) (bool, error) {
-	for _, candidate := range []string{path, path + "-db"} {
+	home := ""
+	if !filepath.IsAbs(path) {
+		var err error
+		home, err = os.UserHomeDir()
+		if err != nil {
+			return false, err
+		}
+	}
+	return keychainFileExistsAtHome(path, home)
+}
+
+func keychainFileExistsAtHome(path, home string) (bool, error) {
+	candidates := []string{path, path + "-db"}
+	if !filepath.IsAbs(path) {
+		userPath := filepath.Join(home, "Library", "Keychains", path)
+		candidates = []string{userPath, userPath + "-db"}
+	}
+	for _, candidate := range candidates {
 		_, err := os.Stat(candidate)
 		switch {
 		case err == nil:

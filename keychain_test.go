@@ -451,6 +451,22 @@ func TestKeychainFileExistsSupportsLegacyAndDatabaseNames(t *testing.T) {
 	}
 }
 
+func TestKeychainFileExistsResolvesRelativeNameInUserKeychains(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "Library", "Keychains")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "aws-vault.keychain-db")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	exists, err := keychainFileExistsAtHome("aws-vault.keychain", home)
+	if err != nil || !exists {
+		t.Fatalf("relative database keychain = exists %v, error %v", exists, err)
+	}
+}
+
 // TestReadMethodsCallEnsureUnlocked verifies that Get, GetMetadata, Keys,
 // and Remove work correctly on a keychain that has no biometrics enabled
 // (i.e. ensureUnlocked is a no-op and doesn't break existing behavior).
