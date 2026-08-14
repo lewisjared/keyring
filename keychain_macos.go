@@ -87,17 +87,35 @@ func (k *keychain) ensureUnlocked() error {
 	if k.path == "" || !k.useTouchID || k.isTouchIDAuthenticated {
 		return nil
 	}
-	kc := gokeychain.NewWithPath(k.path)
-	if err := kc.Status(); err != nil {
-		if errors.Is(err, gokeychain.ErrorNoSuchKeychain) {
-			// Keychain doesn't exist yet — nothing to unlock.
-			// Don't try to create it here; creation belongs to the Set path.
-			return nil
-		}
+	exists, err := keychainFileExists(k.path)
+	if err != nil {
 		return err
 	}
-	_, err := k.openWithTouchID()
+	if !exists {
+		// Keychain doesn't exist yet — nothing to unlock. Don't try to
+		// create it here; creation belongs to the Set path.
+		return nil
+	}
+	_, err = k.openWithTouchID()
 	return err
+}
+
+// keychainFileExists avoids SecKeychainGetStatus, which returns errSecParam on
+// macOS 26 even for valid keychains. macOS may store a path ending in
+// .keychain as either that legacy filename or the newer .keychain-db form.
+func keychainFileExists(path string) (bool, error) {
+	for _, candidate := range []string{path, path + "-db"} {
+		_, err := os.Stat(candidate)
+		switch {
+		case err == nil:
+			return true, nil
+		case errors.Is(err, os.ErrNotExist):
+			continue
+		default:
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 func (k *keychain) Get(key string) (Item, error) {
@@ -285,12 +303,12 @@ func (k *keychain) Remove(key string) error {
 
 	if k.path != "" {
 		kc := gokeychain.NewWithPath(k.path)
-
-		if err := kc.Status(); err != nil {
-			if err == gokeychain.ErrorNoSuchKeychain {
-				return ErrKeyNotFound
-			}
+		exists, err := keychainFileExists(k.path)
+		if err != nil {
 			return err
+		}
+		if !exists {
+			return ErrKeyNotFound
 		}
 
 		item.SetMatchSearchList(kc)
@@ -318,12 +336,12 @@ func (k *keychain) Keys() ([]string, error) {
 
 	if k.path != "" {
 		kc := gokeychain.NewWithPath(k.path)
-
-		if err := kc.Status(); err != nil {
-			if err == gokeychain.ErrorNoSuchKeychain {
-				return []string{}, nil
-			}
+		exists, err := keychainFileExists(k.path)
+		if err != nil {
 			return nil, err
+		}
+		if !exists {
+			return []string{}, nil
 		}
 
 		query.SetMatchSearchList(kc)
@@ -347,20 +365,17 @@ func (k *keychain) Keys() ([]string, error) {
 func (k *keychain) createOrOpen() (gokeychain.Keychain, error) {
 	kc := gokeychain.NewWithPath(k.path)
 
-	debugf("Checking keychain status")
-	err := kc.Status()
-	if err == nil {
+	debugf("Checking keychain file")
+	exists, err := keychainFileExists(k.path)
+	if err != nil {
+		return gokeychain.Keychain{}, err
+	}
+	if exists {
 		if k.useTouchID {
 			return k.openWithTouchID()
 		}
-		debugf("Keychain status returned nil, keychain exists")
+		debugf("Keychain file exists")
 		return kc, nil
-	}
-
-	debugf("Keychain status returned error: %v", err)
-
-	if err != gokeychain.ErrorNoSuchKeychain {
-		return gokeychain.Keychain{}, err
 	}
 
 	if k.passwordFunc == nil {

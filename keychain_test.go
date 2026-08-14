@@ -395,14 +395,40 @@ func TestEnsureUnlockedNoOpWhenKeychainDoesNotExist(t *testing.T) {
 		service:    "test",
 		isTrusted:  true,
 	}
-	// The keychain doesn't exist, so kc.Status() returns ErrorNoSuchKeychain.
-	// ensureUnlocked should treat this as a no-op (return nil), letting each
-	// method's existing error handling deal with a missing keychain.
+	// The keychain doesn't exist, so ensureUnlocked should return nil and let
+	// each method's existing error handling deal with a missing keychain.
 	if err := k.ensureUnlocked(); err != nil {
 		t.Fatalf("ensureUnlocked should return nil for ErrorNoSuchKeychain, got: %v", err)
 	}
 	if k.isTouchIDAuthenticated {
 		t.Fatal("isTouchIDAuthenticated should remain false when keychain doesn't exist")
+	}
+}
+
+func TestKeychainFileExistsSupportsLegacyAndDatabaseNames(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.keychain")
+
+	exists, err := keychainFileExists(path)
+	if err != nil || exists {
+		t.Fatalf("missing keychain = exists %v, error %v", exists, err)
+	}
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	exists, err = keychainFileExists(path)
+	if err != nil || !exists {
+		t.Fatalf("legacy keychain = exists %v, error %v", exists, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+"-db", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	exists, err = keychainFileExists(path)
+	if err != nil || !exists {
+		t.Fatalf("database keychain = exists %v, error %v", exists, err)
 	}
 }
 
