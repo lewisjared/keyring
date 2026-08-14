@@ -336,6 +336,25 @@ func TestOpenWithTouchIDUsesLegacyPromptReasonByDefault(t *testing.T) {
 	}
 }
 
+func TestOpenWithFreshTouchIDDoesNotReuseAuthentication(t *testing.T) {
+	wantErr := errors.New("fresh authentication requested")
+	called := false
+	k := &keychain{
+		path:                   "aws-vault.keychain",
+		useTouchID:             true,
+		isTouchIDAuthenticated: true,
+		authenticateTouchID: func(_ context.Context, _ touchid.Policy, _ string) error {
+			called = true
+			return wantErr
+		},
+	}
+
+	_, err := k.openWithFreshTouchID()
+	if !errors.Is(err, wantErr) || !called {
+		t.Fatalf("fresh Touch ID = called %v, error %v; want called and %v", called, err, wantErr)
+	}
+}
+
 // TestEnsureUnlockedNoOpWhenNoPath verifies that ensureUnlocked returns
 // immediately when no custom keychain path is set (k.path == "").
 func TestEnsureUnlockedNoOpWhenNoPath(t *testing.T) {

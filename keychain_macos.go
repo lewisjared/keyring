@@ -372,7 +372,7 @@ func (k *keychain) createOrOpen() (gokeychain.Keychain, error) {
 	}
 	if exists {
 		if k.useTouchID {
-			return k.openWithTouchID()
+			return k.openWithFreshTouchID()
 		}
 		debugf("Keychain file exists")
 		return kc, nil
@@ -390,6 +390,15 @@ func (k *keychain) createOrOpen() (gokeychain.Keychain, error) {
 
 	debugf("Creating keychain %s with provided password", k.path)
 	return gokeychain.NewKeychain(k.path, passphrase)
+}
+
+// openWithFreshTouchID deliberately ignores the per-process authentication
+// cache before a write. Browser-based SSO can outlast the custom keychain's
+// auto-lock interval; requiring Touch ID again preserves that lock boundary
+// while ensuring the subsequent write starts from an unlocked keychain.
+func (k *keychain) openWithFreshTouchID() (gokeychain.Keychain, error) {
+	k.isTouchIDAuthenticated = false
+	return k.openWithTouchID()
 }
 
 func (k *keychain) openWithTouchID() (gokeychain.Keychain, error) {
